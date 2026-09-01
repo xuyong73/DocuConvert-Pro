@@ -1,115 +1,132 @@
-# DocuConvert Pro
+# DocuConvert Pro v3.7.0
 
-## 项目介绍
-DocuConvert Pro 是一款功能强大的文档转换工具，专注于将PDF、图片等文档格式转换为Markdown，同时支持Markdown文件转换为Word、HTML等常用格式。该工具利用 PaddleOCR_VL API 调用来提取图片和PDF中的文本、表格、插图等内容，并通过Pandoc实现高质量的文档格式转换。
+基于 PaddleOCR-VL 的智能文档转换工具，支持将 PDF 和图片转换为 Markdown 格式，保留原始文档的版面布局。
 
 ## 功能特性
 
-### 1. 文档OCR识别与转换
-- 支持PDF文件文本识别与Markdown转换
-- 支持多种图片格式（JPG、PNG、BMP、TIFF等）的OCR识别
-- 保留文档中的表格、图片等结构信息
-- 支持数学公式识别和转换
-
-### 2. Markdown格式转换
-- 将Markdown文件转换为Word（.docx）格式
-- 将Markdown文件转换为HTML格式
-- 保留表格、图片链接、数学公式等内容
-- 自动优化输出格式，提升文档可读性
-
-### 3. 用户友好的界面
-- 简洁直观的Windows桌面应用界面
-- 实时日志显示，便于监控转换进度和结果
-- 支持拖放操作，简化文件选择过程
-- 命令行参数支持，便于批处理和自动化操作
-
-![](https://github.com/xuyong73/DocuConvert-Pro/blob/main/DocuConvert%20Pro.png)
+- **智能版面分析**：使用 PaddleOCR-VL-1.5 模型，精准识别文档中的文字、表格、图片等元素
+- **多格式支持**：支持 PDF、PNG、JPG、JPEG、BMP、TIFF、WebP 等格式
+- **异步任务处理**：采用异步 API 模式，支持大文件处理，自动轮询任务状态
+- **图片自动下载**：自动提取并下载文档中的图片，保持相对路径
+- **Markdown 转换**：支持将 Markdown 转换为 DOCX、HTML 格式（需安装 Pandoc）
+- **处理速度统计**：实时显示处理进度和速度（页/秒）
+- **自动重试机制**：网络异常或服务器错误时自动重试，最多重试 3 次
 
 ## 系统要求
 
-- **操作系统**：Windows 10/11
-- **.NET Framework**：.NET 10.0 - [下载地址](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)
-- **内存**：建议 4GB 或以上
-- **硬盘空间**：至少 200MB 可用空间
-- **依赖软件**：
-  - Pandoc（用于Markdown转其他格式）- [下载地址](https://pandoc.org/installing.html)
-  - 需要配置有效的OCR API服务端点和密钥
+- **操作系统**：Windows 10/11（64位）
+- **运行环境**：.NET 10.0 Runtime
+- **网络连接**：需要连接互联网访问 PaddleOCR API
 
 ## 安装说明
 
-### 1. 下载主程序
-1. 下载最新版本的DocuConvert Pro程序
-2. 程序为单文件打包，在任何位置都可以启动应用程序
+1. 下载最新版本的 Release 压缩包
+2. 解压到任意目录
+3. 运行 `DocuConvertPro.exe`
 
-### 2. 安装依赖软件
-1. **安装Pandoc**：
-   - 访问 [Pandoc官网](https://pandoc.org/installing.html)
-   - 下载适合您系统的安装包
-   - 完成安装并确保Pandoc已添加到系统PATH环境变量
+## 首次使用配置
 
-### 3. 配置API服务
-首次启动程序时，系统会提示您配置OCR API服务：
-1. 输入API端点URL
-2. 输入API密钥
-3. 点击确定保存配置
+1. 点击右上角的齿轮图标按钮打开 **配置** 窗口
+2. 前往 [百度飞桨平台](https://aistudio.baidu.com/paddleocr) 获取 API 配置
+3. 填写以下信息：
+   - **API URL**: `https://paddleocr.aistudio-app.com/api/v2/ocr/jobs`
+   - **Token**: 您的 API Token
+   - **Model**: `PaddleOCR-VL-1.5`（默认）
+4. 点击 **保存**
 
-> **注意**：API配置信息将保存在 `我的文档\DocuConvert Pro\config.ini` 文件中
+## 使用说明
 
-## 使用方法
+### 基本操作
 
-### 1. PDF/图片转Markdown
-1. 在主界面点击「浏览」按钮选择要转换的PDF或图片文件
-2. 系统会自动设置默认输出目录（原文件所在目录下的同名子目录）
-3. 点击「开始处理」按钮开始转换
-4. 转换完成后，结果将显示在日志窗口中
+1. **选择文件**：点击 **浏览** 按钮选择要转换的 PDF 或图片文件（也支持拖拽）
+2. **选择输出目录**：点击 **浏览** 按钮选择 Markdown 文件的保存位置
+3. **开始处理**：点击 **开始处理** 按钮
+4. **查看结果**：转换完成后，在输出目录中查看 `.md` 文件和图片文件夹
 
-### 2. Markdown转Word/HTML
-1. 在主界面点击「浏览」按钮选择要转换的Markdown文件
-2. 点击「开始处理」按钮
-3. 在弹出的对话框中选择目标格式（Word或HTML）
-4. 点击确定开始转换
+### Markdown 转其他格式
 
-## 配置指南
+1. 选择 Markdown 文件（`.md` 或 `.markdown`）
+2. 在弹出的窗口中选择目标格式（DOCX 或 HTML）
+3. 点击 **转换**（需安装 Pandoc）
 
-### 编辑API配置
-1. 在主界面点击菜单中的「配置」选项
-2. 在配置对话框中更新API端点和密钥
-3. 点击「确定」保存更改
+## 配置参数
 
-### 配置文件位置
-API配置信息保存在以下位置：
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| API 请求超时 | 1800 秒 | 单个文件处理的最大等待时间 |
+| 图片下载超时 | 600 秒 | 图片下载的最大等待时间 |
+| 最大重试次数 | 3 次 | 网络异常时的自动重试次数 |
+| 重试间隔 | 10 秒 | 每次重试的间隔时间（指数退避） |
+| 轮询间隔 | 5 秒 | 查询任务状态的间隔时间 |
+| 并发下载数 | 10 | 同时下载图片的最大数量 |
+
+## 文件结构
+
 ```
-我的文档\DocuConvert Pro\config.ini
+输出目录/
+├── 文档名称.md          # 转换后的 Markdown 文件
+└── imgs/                # 提取的图片文件夹
+    ├── img_001.png
+    ├── img_002.png
+    └── ...
 ```
 
-您也可以直接编辑此文件修改配置。配置文件格式：
-```
-API_URL=<您的API端点URL>
-TOKEN=<您的API密钥>
-```
+## 技术架构
+
+- **开发框架**: .NET 10.0 + WPF
+- **OCR 引擎**: PaddleOCR-VL-1.5
+- **API 模式**: 异步任务提交 + 轮询状态
+- **依赖库**:
+  - Newtonsoft.Json 13.0.4
+  - PDFsharp 6.2.4
+  - Microsoft.Extensions.DependencyInjection 10.0.8
+
+## 版本历史
+
+### v3.7.0 (2026-05-18)
+- 并发控制增强：归并 CanStartProcessing/CanStartMdConversion 为 CanStartOperation，防止 OCR 与 MD 转换并发执行
+- 资源管理修复：Dispose() 现在正确取消并释放正在进行的操作，避免资源泄漏
+- 取消逻辑优化：CancelProcessing 仅在有活跃操作时记录日志，消除无操作时的误导信息
+- 异常处理改进：PaddleOCRService 重试耗尽时抛出 PaddleOCRException 替代泛型 Exception；ProcessSingleFileAsync 合并冗余 catch 块
+- 性能优化：SanitizeFileName 使用 char[] 替代 HashSet→ToArray；BoolToBrushConverter 缓存并冻结 Brush 实例
+- 代码精简：移除冗余的 StartMdConversionSafeAsync 包装方法；提取 GetAppConfigDirectory() 消除配置路径重复逻辑
+- 修复 ToLower() 为 ToLowerInvariant() 确保文化无关性
+
+### v3.6.0 (2026-05-15)
+- 清除无效处理过程：移除未使用的正则表达式（BlockMathDollarRegex、InlineMathDollarRegex）和注释掉的死代码
+- 优化数学公式修复逻辑：将符号不配对问题限制在章节内部，避免跨章节扩散
+- 性能优化：消除重复文件读取、冗余目录检查和字符串操作
+- 代码清理：移除无效的重复正则处理动作
+
+### v3.5.0 (2025-05-12)
+- 优化日志输出：去重进度信息，合并完成日志
+- 修复处理速度计算：使用 PDF 真实页数替代 API 返回值
+- 优化代码质量，清理冗余代码
+
+### v3.4.0 (2025-05-11)
+- 升级到 PaddleOCR-VL-1.5 异步 API
+- 移除 PDF 拆分模式，简化处理流程
+- 添加处理速度统计功能
+- 优化代码质量，清理冗余代码
 
 ## 常见问题
 
-### 1. OCR转换失败
-- 检查API配置是否正确
-- 确保网络连接正常
-- 检查API密钥是否有效
+### Q: 转换失败提示 "提交任务失败: 500"
+A: 请检查：
+1. API URL 是否正确配置
+2. Token 是否有效
+3. 文件格式是否受支持
 
-### 2. Markdown转换失败
-- 确保已正确安装Pandoc
-- 检查Pandoc是否已添加到系统PATH环境变量
-- 重新启动应用程序
+### Q: 图片没有正确下载
+A: 图片下载失败不会影响文档转换，可以在日志中查看具体原因。常见原因包括网络问题或图片链接失效。
 
-### 3. 图片资源丢失
-- 确保输出目录有写入权限
-- 检查原始文档中的图片链接是否有效
-- 对于相对路径的图片，建议将图片与Markdown文件放在同一目录
+### Q: 大文件处理超时
+A: 可以在配置中增加 "API 请求超时" 时间，或检查网络连接稳定性。
 
-## 错误处理与日志
+## 许可证
 
-程序会实时显示处理日志，包括：
-- 操作步骤信息
-- 错误消息和解决方案提示
-- 处理时间统计
+本软件仅供学习和研究使用。使用 PaddleOCR API 需遵守百度飞桨平台的相关服务条款。
 
-日志内容会自动限制大小，只保留最近的记录。
+---
+
+**DocuConvert Pro** - 让文档转换更简单
