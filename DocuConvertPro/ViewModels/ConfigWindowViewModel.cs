@@ -1,28 +1,16 @@
 using System.Windows.Input;
-using DocuConvertProRefactored.Services;
+using DocuConvertPro.Services;
 
-namespace DocuConvertProRefactored.ViewModels
+namespace DocuConvertPro.ViewModels
 {
     public class ConfigWindowViewModel : ViewModelBase
     {
         private readonly IConfigService _configService;
         private readonly ILogService _logService;
 
-        private string _apiUrl = string.Empty;
-        private string _token = string.Empty;
-
-        public string ApiUrl
-        {
-            get => _apiUrl;
-            set => SetField(ref _apiUrl, value);
-        }
-
-        public string Token
-        {
-            get => _token;
-            set => SetField(ref _token, value);
-        }
-
+        public string ApiUrl { get; set => SetField(ref field, value); } = string.Empty;
+        public string Token { get; set => SetField(ref field, value); } = string.Empty;
+        public string Model { get; set => SetField(ref field, value); } = string.Empty;
         public ICommand SaveCommand { get; }
         public ICommand CancelCommand { get; }
 
@@ -30,70 +18,36 @@ namespace DocuConvertProRefactored.ViewModels
         {
             _configService = configService;
             _logService = logService;
-
-            // 加载现有配置
-            _configService.LoadConfig();
-            ApiUrl = _configService.ApiUrl;
+            ApiUrl = string.IsNullOrEmpty(_configService.ApiUrl) ? "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs" : _configService.ApiUrl;
             Token = _configService.Token;
-
-            // 初始化命令
+            Model = _configService.Model;
             SaveCommand = new RelayCommand(SaveConfig);
             CancelCommand = new RelayCommand(Cancel);
         }
+
+        public event EventHandler? SaveRequested;
+        public event EventHandler? CancelRequested;
+
+        protected virtual void OnSaveRequested() => SaveRequested?.Invoke(this, EventArgs.Empty);
+        protected virtual void OnCancelRequested() => CancelRequested?.Invoke(this, EventArgs.Empty);
 
         private void SaveConfig()
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(ApiUrl))
-                {
-                    _logService.LogError("API URL不能为空");
-                    return;
-                }
-
-                if (string.IsNullOrWhiteSpace(Token))
-                {
-                    _logService.LogError("TOKEN不能为空");
-                    return;
-                }
-
-                // 保存配置
-                if (_configService.SaveConfig(ApiUrl, Token))
+                if (string.IsNullOrWhiteSpace(ApiUrl)) { _logService.LogError("API URL不能为空"); return; }
+                if (string.IsNullOrWhiteSpace(Token)) { _logService.LogError("TOKEN不能为空"); return; }
+                if (string.IsNullOrWhiteSpace(Model)) { _logService.LogError("MODEL不能为空"); return; }
+                if (_configService.SaveConfig(ApiUrl, Token, Model))
                 {
                     _logService.LogInfo("配置已更新");
-                    // 触发保存事件，让View处理窗口关闭
                     OnSaveRequested();
                 }
-                else
-                {
-                    _logService.LogError("配置保存失败");
-                }
+                else _logService.LogError("配置保存失败");
             }
-            catch (Exception ex)
-            {
-                _logService.LogError($"保存配置时发生错误: {ex.Message}");
-            }
+            catch (Exception ex) { _logService.LogError($"保存配置时发生错误: {ex.Message}"); }
         }
 
-        private void Cancel()
-        {
-            // 触发取消事件，让View处理窗口关闭
-            OnCancelRequested();
-        }
-
-        // 定义事件，让View订阅并处理窗口关闭逻辑
-        public event EventHandler? SaveRequested;
-        public event EventHandler? CancelRequested;
-
-        // 触发事件的保护方法
-        protected virtual void OnSaveRequested()
-        {
-            SaveRequested?.Invoke(this, EventArgs.Empty);
-        }
-
-        protected virtual void OnCancelRequested()
-        {
-            CancelRequested?.Invoke(this, EventArgs.Empty);
-        }
+        private void Cancel() => OnCancelRequested();
     }
 }

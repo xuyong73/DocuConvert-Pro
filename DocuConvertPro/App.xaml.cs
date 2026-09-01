@@ -1,50 +1,53 @@
-using System.Configuration;
-using System.Data;
-using System.Net.Http;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
-using DocuConvertProRefactored.Services;
-using DocuConvertProRefactored.ViewModels;
-using DocuConvertProRefactored.Views;
+using DocuConvertPro.Services;
+using DocuConvertPro.ViewModels;
+using DocuConvertPro.Views;
 
-namespace DocuConvertProRefactored
+namespace DocuConvertPro
 {
-    /// <summary>
-    /// Interaction logic for App.xaml
-    /// </summary>
     public partial class App : System.Windows.Application
     {
-        public static IServiceProvider? ServiceProvider { get; private set; }
+        private ServiceProvider? _serviceProvider;
 
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
 
-            // 配置依赖注入
             var services = new ServiceCollection();
             ConfigureServices(services);
 
-            ServiceProvider = services.BuildServiceProvider();
+            _serviceProvider = services.BuildServiceProvider();
 
-            // 创建并显示主窗口
-            var mainWindow = new MainWindow();
-            mainWindow.DataContext = ServiceProvider.GetRequiredService<MainWindowViewModel>();
+            var mainWindow = new MainWindow
+            {
+                DataContext = _serviceProvider.GetRequiredService<MainWindowViewModel>()
+            };
             mainWindow.Show();
         }
 
-        private void ConfigureServices(IServiceCollection services)
+        protected override void OnExit(ExitEventArgs e)
         {
-            // 注册服务
-            services.AddSingleton<HttpClient>();
-            services.AddSingleton<ILogService, LogService>();
-            services.AddSingleton<IConfigService, ConfigService>();
-            services.AddSingleton<IPaddleOCRService, PaddleOCRService>();
-            services.AddSingleton<IMDConvService, MDConvServices>();
+            if (_serviceProvider is IDisposable disposable)
+            {
+                try { disposable.Dispose(); }
+                catch { }
+            }
+            base.OnExit(e);
+        }
 
-            // 注册ViewModels
-            services.AddSingleton<MainWindowViewModel>();
-            services.AddTransient<ConfigWindowViewModel>();
-            services.AddTransient<MdConversionFormViewModel>();
+        private static void ConfigureServices(IServiceCollection services)
+        {
+            services
+                .AddSingleton<ILogService, LogService>()
+                .AddSingleton<IConfigService, ConfigService>()
+                .AddSingleton<IPaddleOCRService, PaddleOCRService>()
+                .AddSingleton<IMDConvService, MDConvServices>()
+                .AddSingleton<IDialogService, WpfDialogService>()
+                .AddSingleton<IFileDialogService, WpfFileDialogService>()
+                .AddSingleton<MainWindowViewModel>()
+                .AddTransient<ConfigWindowViewModel>()
+                .AddTransient<MdConversionFormViewModel>();
         }
     }
 }

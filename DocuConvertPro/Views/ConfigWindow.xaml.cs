@@ -1,41 +1,33 @@
 using System.Windows;
 using System.Windows.Navigation;
-using DocuConvertProRefactored.ViewModels;
+using DocuConvertPro.ViewModels;
 
-namespace DocuConvertProRefactored.Views
+namespace DocuConvertPro.Views
 {
-    /// <summary>
-    /// Interaction logic for ConfigWindow.xaml
-    /// </summary>
     public partial class ConfigWindow : Window
     {
+        private readonly ConfigWindowViewModel _viewModel;
+
         public ConfigWindow(ConfigWindowViewModel viewModel)
         {
             InitializeComponent();
             DataContext = viewModel;
+            _viewModel = viewModel;
 
-            // 订阅ViewModel的事件
-            viewModel.SaveRequested += OnSaveRequested;
-            viewModel.CancelRequested += OnCancelRequested;
+            TokenPasswordBox.Password = viewModel.Token;
+            TokenPasswordBox.PasswordChanged += TokenPasswordBox_PasswordChanged;
+
+            viewModel.SaveRequested += (_, _) => { DialogResult = true; Close(); };
+            viewModel.CancelRequested += (_, _) => { DialogResult = false; Close(); };
         }
 
-        private void OnSaveRequested(object? sender, EventArgs e)
+        private void TokenPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
         {
-            // 设置DialogResult为true并关闭窗口
-            DialogResult = true;
-            Close();
-        }
-
-        private void OnCancelRequested(object? sender, EventArgs e)
-        {
-            // 设置DialogResult为false并关闭窗口
-            DialogResult = false;
-            Close();
+            _viewModel.Token = TokenPasswordBox.Password;
         }
 
         private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
         {
-            // 打开浏览器访问指定URL
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
             e.Handled = true;
         }

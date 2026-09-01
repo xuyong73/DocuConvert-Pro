@@ -1,165 +1,125 @@
 using System.IO;
+using System.Windows;
 using System.Windows.Input;
-using DocuConvertProRefactored.Services;
-using Microsoft.Extensions.DependencyInjection;
+using DocuConvertPro.Services;
 using System.Collections.ObjectModel;
-using Microsoft.Win32;
 
-namespace DocuConvertProRefactored.ViewModels
+namespace DocuConvertPro.ViewModels
 {
-    public class MainWindowViewModel : ViewModelBase
+    public class MainWindowViewModel : ViewModelBase, IDisposable
     {
         private readonly IPaddleOCRService _ocrService;
         private readonly ILogService _logService;
         private readonly IConfigService _configService;
         private readonly IMDConvService _mdConvService;
-        private readonly IServiceProvider _serviceProvider;
+        private readonly IDialogService _dialogService;
+        private readonly IFileDialogService _fileDialogService;
 
-        private string _inputFilePath = string.Empty;
-        private string _outputDirectory = string.Empty;
-        private bool _isProcessing = false;
-        private bool _isMdConverting = false;
-        private bool _apiConfigured = false;
-        private int _progressValue = 0;
-        private ObservableCollection<LogMessage> _logMessages = new ObservableCollection<LogMessage>();
-        private CancellationTokenSource? _cts;
+        private static readonly string[] MarkdownExtensions = [".md", ".markdown"];
+
+        private CancellationTokenSource? _ocrCts;
+        private CancellationTokenSource? _mdConvCts;
+
+        private static CancellationTokenSource InterlockedReplaceCts(ref CancellationTokenSource? field, CancellationTokenSource? newValue)
+        {
+            var oldCts = Interlocked.Exchange(ref field, newValue);
+            oldCts?.Dispose();
+            return newValue!;
+        }
 
         public string InputFilePath
         {
-            get => _inputFilePath;
-            set 
+            get;
+            set
             {
-                if (SetField(ref _inputFilePath, value))
+                if (field == value) return;
+                field = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanStartOperation));
+                if (!string.IsNullOrEmpty(value))
                 {
-                    OnPropertyChanged(nameof(CanStartProcessing));
-                    OnPropertyChanged(nameof(CanStartMdConversion));
-                    
-                    // 根据文件类型设置输出目录
-                    if (!string.IsNullOrEmpty(value))
+                    LogMessages.Clear();
+                    string? fileDirectory = Path.GetDirectoryName(value);
+                    if (!string.IsNullOrEmpty(fileDirectory) && Directory.Exists(fileDirectory))
                     {
-                        string? fileDirectory = Path.GetDirectoryName(value);
-                        if (!string.IsNullOrEmpty(fileDirectory) && Directory.Exists(fileDirectory))
-                        {
-                            // 使用Contains方法简化条件判断，更简洁易读
-                            if (new[] { ".md", ".markdown" }.Contains(Path.GetExtension(value).ToLowerInvariant()))
-                            {
-                                // 如果是Markdown文件，输出目录设置为文件所在目录
-                                OutputDirectory = fileDirectory;
-                                _logService.LogInfo($"选择文件: {Path.GetFileName(value)}");
-                                _logService.LogInfo("文件将转换为 Word 或 Html 文件");
-                            }
-                            else
-                            {
-                                // 对于PDF和图片文件，输出目录设置为文件所在目录下的同名子目录
-                                OutputDirectory = Path.Combine(fileDirectory, Path.GetFileNameWithoutExtension(value));
-                                _logService.LogInfo($"选择文件: {Path.GetFileName(value)}");
-                                _logService.LogInfo("文件将转换为 Markdown 文件");
-                            }
-                        }
+                        bool isMd = MarkdownExtensions.Contains(Path.GetExtension(value).ToLowerInvariant());
+                        OutputDirectory = isMd ? fileDirectory : Path.Combine(fileDirectory, Path.GetFileNameWithoutExtension(value));
+                        _logService.LogInfo($"选择文件: {Path.GetFileName(value)}");
+                        _logService.LogInfo(isMd ? "文件将转换为 Word 或 Html 文件" : "文件将转换为 Markdown 文件");
                     }
                 }
             }
-        }
+        } = string.Empty;
 
         public string OutputDirectory
         {
-            get => _outputDirectory;
-            set 
+            get;
+            set
             {
-                if (SetField(ref _outputDirectory, value))
-                {
-                    OnPropertyChanged(nameof(CanStartProcessing));
-                    OnPropertyChanged(nameof(CanStartMdConversion));
-                }
+                if (field == value) return;
+                field = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanStartOperation));
             }
-        }
+        } = string.Empty;
 
         public bool IsProcessing
         {
-            get => _isProcessing;
-            set 
+            get;
+            set
             {
-                if (SetField(ref _isProcessing, value))
-                {
-                    OnPropertyChanged(nameof(CanStartProcessing));
-                    OnPropertyChanged(nameof(ProcessingButtonText));
-                }
+                if (field == value) return;
+                field = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanStartOperation));
+                OnPropertyChanged(nameof(ProcessingButtonText));
             }
         }
 
         public bool IsMdConverting
         {
-            get => _isMdConverting;
-            set 
+            get;
+            set
             {
-                if (SetField(ref _isMdConverting, value))
-                {
-                    OnPropertyChanged(nameof(CanStartMdConversion));
-                    OnPropertyChanged(nameof(ProcessingButtonText));
-                }
+                if (field == value) return;
+                field = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanStartOperation));
+                OnPropertyChanged(nameof(ProcessingButtonText));
             }
         }
 
-        public bool ApiConfigured
-        {
-            get => _apiConfigured;
-            set => SetField(ref _apiConfigured, value);
-        }
+        public bool ApiConfigured { get; set => SetField(ref field, value); }
+        public int ProgressValue { get; set => SetField(ref field, value); }
+        public ObservableCollection<LogMessage> LogMessages { get; set => SetField(ref field, value); } = [];
 
-        public int ProgressValue
-        {
-            get => _progressValue;
-            set => SetField(ref _progressValue, value);
-        }
-
-        public ObservableCollection<LogMessage> LogMessages
-        {
-            get => _logMessages;
-            set => SetField(ref _logMessages, value);
-        }
-
-        public bool CanStartProcessing => !IsProcessing && !string.IsNullOrEmpty(InputFilePath) && !string.IsNullOrEmpty(OutputDirectory);
-
-        public bool CanStartMdConversion => !IsMdConverting && !string.IsNullOrEmpty(InputFilePath) && !string.IsNullOrEmpty(OutputDirectory);
-
+        public bool CanStartOperation => !IsProcessing && !IsMdConverting && !string.IsNullOrEmpty(InputFilePath) && !string.IsNullOrEmpty(OutputDirectory);
         public string ProcessingButtonText => (IsProcessing || IsMdConverting) ? "取消处理" : "开始处理";
 
         public ICommand SelectInputFileCommand { get; }
         public ICommand SelectOutputDirectoryCommand { get; }
         public ICommand StartProcessingCommand { get; }
         public ICommand CancelProcessingCommand { get; }
-        public ICommand StartMdToDocxCommand { get; }
-        public ICommand StartMdToHtmlCommand { get; }
         public ICommand ShowMdConversionFormCommand { get; }
         public ICommand ShowConfigCommand { get; }
 
-        public MainWindowViewModel(
-            IPaddleOCRService ocrService,
-            ILogService logService,
-            IConfigService configService,
-            IMDConvService mdConvService,
-            IServiceProvider serviceProvider)
+        public MainWindowViewModel(IPaddleOCRService ocrService, ILogService logService, IConfigService configService, IMDConvService mdConvService, IDialogService dialogService, IFileDialogService fileDialogService)
         {
             _ocrService = ocrService;
             _logService = logService;
             _configService = configService;
             _mdConvService = mdConvService;
-            _serviceProvider = serviceProvider;
+            _dialogService = dialogService;
+            _fileDialogService = fileDialogService;
 
-            // 初始化命令
             SelectInputFileCommand = new RelayCommand(SelectInputFile);
             SelectOutputDirectoryCommand = new RelayCommand(SelectOutputDirectory);
-            StartProcessingCommand = new RelayCommand(StartProcessing);
+            StartProcessingCommand = new AsyncRelayCommand(StartProcessingAsync);
             CancelProcessingCommand = new RelayCommand(CancelProcessing);
-            StartMdToDocxCommand = new RelayCommand(() => StartMdConversion("docx"));
-            StartMdToHtmlCommand = new RelayCommand(() => StartMdConversion("html"));
             ShowMdConversionFormCommand = new RelayCommand(ShowMdConversionForm);
             ShowConfigCommand = new RelayCommand(ShowConfig);
 
-            // 订阅日志事件
             _logService.LogMessage += OnLogMessage;
-
-            // 检查API配置
             CheckAndPromptConfiguration();
         }
 
@@ -167,291 +127,144 @@ namespace DocuConvertProRefactored.ViewModels
         {
             try
             {
-                var openFileDialog = new OpenFileDialog
-                {
-                    Filter = "支持的文件格式|*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tiff;*.tif;*.md;*.markdown|PDF文件|*.pdf|图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.tiff;*.tif|Markdown文件|*.md;*.markdown|所有文件|*.*",
-                    Title = "选择要处理的文件",
-                    Multiselect = false
-                };
-
-                if (openFileDialog.ShowDialog() == true)
-                {
-                    InputFilePath = openFileDialog.FileName;
-                    // 输出目录和日志显示的逻辑已移到InputFilePath属性的setter中
-                }
+                var filter = "支持的文件格式|*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tiff;*.tif;*.md;*.markdown|PDF文件|*.pdf|图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.tiff;*.tif|Markdown文件|*.md;*.markdown|所有文件|*.*";
+                var filePath = _fileDialogService.OpenFile("选择要处理的文件", filter);
+                if (!string.IsNullOrEmpty(filePath)) InputFilePath = filePath;
             }
-            catch (Exception ex)
-            {
-                _logService.LogError($"选择文件时发生错误: {ex.Message}");
-                _logService.LogError($"错误详情: {ex.StackTrace}");
-            }
+            catch (Exception ex) { _logService.LogError($"选择文件时发生错误: {ex.Message}"); }
         }
 
         private void SelectOutputDirectory()
         {
             try
             {
-                // 使用OpenFolderDialog来选择文件夹
-                var dialog = new OpenFolderDialog
+                var folderPath = _fileDialogService.OpenFolder("选择输出目录", OutputDirectory);
+                if (!string.IsNullOrEmpty(folderPath))
                 {
-                    Title = "选择输出目录"
-                };
-
-                // 设置初始目录
-                if (!string.IsNullOrEmpty(OutputDirectory) && Directory.Exists(OutputDirectory))
-                {
-                    dialog.InitialDirectory = OutputDirectory;
-                }
-
-                if (dialog.ShowDialog() == true)
-                {
-                    // 获取选择的文件夹路径
-                    string selectedPath = dialog.FolderName;
-                    if (!string.IsNullOrEmpty(selectedPath))
-                    {
-                        OutputDirectory = selectedPath;
-                         _logService.LogInfo($"选择输出目录: {Path.GetFileName(selectedPath)}");
-                    }
+                    OutputDirectory = folderPath;
+                    _logService.LogInfo($"选择输出目录: {Path.GetFileName(folderPath)}");
                 }
             }
-            catch (Exception ex)
-            {
-                _logService.LogError($"选择输出目录时发生错误: {ex.Message}");
-                _logService.LogError($"错误详情: {ex.StackTrace}");
-            }
+            catch (Exception ex) { _logService.LogError($"选择输出目录时发生错误: {ex.Message}"); }
         }
 
-        private async void StartProcessing()
+        private async Task StartProcessingAsync()
         {
-            if (!CanStartProcessing)
-                return;
-
+            if (IsProcessing || IsMdConverting || string.IsNullOrEmpty(InputFilePath) || string.IsNullOrEmpty(OutputDirectory)) return;
             try
             {
-                // 检查是否为MD文件
-                // 使用Contains方法简化条件判断，更简洁易读
-                if (new[] { ".md", ".markdown" }.Contains(Path.GetExtension(InputFilePath).ToLower()))
-                {
-                    // 如果是MD文件，弹出转换选择窗体
+                if (MarkdownExtensions.Contains(Path.GetExtension(InputFilePath).ToLowerInvariant()))
                     ShowMdConversionForm();
-                }
                 else
                 {
-                    // 其他文件类型，执行OCR处理
-                    IsProcessing = true;
-                    ProgressValue = 0;
-                    _logService.LogInfo("开始处理文件");
-
-                    // 创建CancellationTokenSource
-                    _cts = new CancellationTokenSource();
-
-                    // 确保输出目录存在
-                    if (!Directory.Exists(OutputDirectory))
-                    {
-                        Directory.CreateDirectory(OutputDirectory);
-                        _logService.LogInfo($"创建输出目录");
-                    }
-
-                    // 执行OCR处理，传递CancellationToken
-                    var result = await _ocrService.ProcessDocumentAsync(InputFilePath, OutputDirectory, _cts.Token);
-
-                    if (result.Success)
-                    {
-                        if (result.ProcessingTime.HasValue)
-                        {
-                            _logService.LogInfo($"处理时间: {GetTimeInfo(result.ProcessingTime.Value)}");
-                        }
-                    }
-                    else
-                    {
-                        _logService.LogError($"处理失败: {result.ErrorMessage}");
-                    }
-
+                    IsProcessing = true; ProgressValue = 0; _logService.LogInfo("开始处理文件");
+                    var ocrCts = InterlockedReplaceCts(ref _ocrCts, new());
+                    var result = await _ocrService.ProcessDocumentAsync(InputFilePath, OutputDirectory, ocrCts.Token);
+                    if (!result.Success) _logService.LogError($"处理失败：{result.ErrorMessage}");
                     ProgressValue = 100;
                 }
             }
-            catch (OperationCanceledException)
-            {
-                _logService.LogInfo("处理已取消");
-            }
-            catch (Exception ex)
-            {
-                _logService.LogError($"处理异常: {ex.Message}");
-            }
-            finally
-            {
-                IsProcessing = false;
-                // 清理CancellationTokenSource
-                _cts?.Dispose();
-                _cts = null;
-            }
+            catch (OperationCanceledException) { _logService.LogInfo("处理已取消"); }
+            catch (ApiException apiEx) { _logService.LogError($"API 错误：{apiEx.Message}"); }
+            catch (ConversionException convEx) { _logService.LogError($"转换错误：{convEx.Message}"); }
+            catch (Exception ex) { _logService.LogException(ex, "处理文件"); }
+            finally { IsProcessing = false; }
         }
 
-        private async void StartMdConversion(string targetFormat)
+        private async Task StartMdConversionAsync(string targetFormat)
         {
-            if (!CanStartMdConversion)
-                return;
-
+            if (IsProcessing || IsMdConverting || string.IsNullOrEmpty(InputFilePath) || string.IsNullOrEmpty(OutputDirectory)) return;
             try
             {
-                IsMdConverting = true;
-                ProgressValue = 0;
-                _logService.LogInfo($"开始转换为{targetFormat}");
-
-                // 创建CancellationTokenSource
-                _cts = new CancellationTokenSource();
-
-                // 确保输出目录存在
-                if (!Directory.Exists(OutputDirectory))
-                {
-                    Directory.CreateDirectory(OutputDirectory);
-                    _logService.LogInfo($"创建输出目录");
-                }
-
-                // 执行Markdown转换，并记录处理时间
+                IsMdConverting = true; ProgressValue = 0; _logService.LogInfo($"开始转换为{targetFormat}");
+                var mdConvCts = InterlockedReplaceCts(ref _mdConvCts, new());
                 var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-                var success = await _mdConvService.ConvertMarkdownAsync(InputFilePath, OutputDirectory, targetFormat);
+                var success = await _mdConvService.ConvertMarkdownAsync(InputFilePath, OutputDirectory, targetFormat, mdConvCts.Token);
                 stopwatch.Stop();
-
-                if (success)
-                {
-                    string outputFileName = $"{Path.GetFileNameWithoutExtension(InputFilePath)}.{targetFormat}".ToLowerInvariant();
-                    _logService.LogInfo($"处理时间: {GetTimeInfo(stopwatch.Elapsed)}");
-                }
-                else
-                {
-                    _logService.LogError($"转换失败");
-                }
-
+                if (success) _logService.LogInfo($"转换完成：{Path.GetFileName(InputFilePath)} | {stopwatch.Elapsed.TotalSeconds:F1}秒");
+                else _logService.LogError($"转换失败");
                 ProgressValue = 100;
             }
-            catch (Exception ex)
-            {
-                _logService.LogError($"转换异常: {ex.Message}");
-            }
-            finally
-            {
-                IsMdConverting = false;
-                // 清理CancellationTokenSource
-                _cts?.Dispose();
-                _cts = null;
-            }
+            catch (OperationCanceledException) { _logService.LogInfo("转换已取消"); }
+            catch (Exception ex) { _logService.LogException(ex, "Markdown 转换"); }
+            finally { IsMdConverting = false; }
         }
 
         private void ShowConfig()
         {
             try
             {
-                // 创建配置窗口
-                var configWindowViewModel = _serviceProvider.GetRequiredService<ConfigWindowViewModel>();
-                var configWindow = new DocuConvertProRefactored.Views.ConfigWindow(configWindowViewModel);
-                
-                // 设置所有者窗口，确保窗口居中显示
-                configWindow.Owner = App.Current.MainWindow;
-                
-                // 显示窗口并等待结果
-                if (configWindow.ShowDialog() == true)
-                {
-                    // 配置已更新，重新检查API配置状态
-                    CheckAndPromptConfiguration();
-                }
+                var configVm = new ConfigWindowViewModel(_configService, _logService);
+                if (_dialogService.ShowDialog(configVm, this) == true) CheckAndPromptConfiguration();
             }
-            catch (Exception ex)
-            {
-                _logService.LogInfo($"显示配置窗口失败: {ex.Message}");
-            }
+            catch (Exception ex) { _logService.LogError($"显示配置窗口失败: {ex.Message}"); }
         }
 
         private void ShowMdConversionForm()
         {
             try
             {
-                // 创建MD转换窗口
-                var mdConversionFormViewModel = _serviceProvider.GetRequiredService<MdConversionFormViewModel>();
-                var mdConversionForm = new DocuConvertProRefactored.Views.MdConversionForm(mdConversionFormViewModel);
-                
-                // 设置所有者窗口，确保窗口居中显示
-                mdConversionForm.Owner = App.Current.MainWindow;
-                
-                // 显示窗口并等待结果
-                if (mdConversionForm.ShowDialog() == true)
+                var mdConvVm = new MdConversionFormViewModel();
+                if (_dialogService.ShowDialog(mdConvVm, this) == true && !string.IsNullOrEmpty(mdConvVm.SelectedFormat))
                 {
-                    // 根据用户选择的格式执行转换
-                    string selectedFormat = mdConversionForm.SelectedFormat;
-                    if (!string.IsNullOrEmpty(selectedFormat))
-                    {
-                        StartMdConversion(selectedFormat);
-                    }
+                    _ = StartMdConversionAsync(mdConvVm.SelectedFormat);
                 }
             }
-            catch (Exception ex)
-            {
-                _logService.LogInfo($"显示MD转换窗口失败: {ex.Message}");
-            }
+            catch (Exception ex) { _logService.LogError($"显示MD转换窗口失败: {ex.Message}"); }
         }
 
         private void CheckAndPromptConfiguration()
         {
             try
             {
-                // 加载配置
-                _configService.LoadConfig();
                 ApiConfigured = !string.IsNullOrEmpty(_configService.ApiUrl) && !string.IsNullOrEmpty(_configService.Token);
-                
-                if (!ApiConfigured)
-                {
-                    _logService.LogInfo("提示: API配置未完成，请在设置中配置");
-                }
+                if (!ApiConfigured) _logService.LogInfo("提示: API配置未完成，请在设置中配置");
             }
-            catch (Exception ex)
-            {
-                _logService.LogInfo($"配置检查异常: {ex.Message}");
-                ApiConfigured = false;
-            }
-        }
-
-        private string GetTimeInfo(TimeSpan timeSpan)
-        {
-            if (timeSpan.TotalMinutes > 1)
-            {
-                return $"{timeSpan.TotalMinutes:F1}分钟";
-            }
-            else if (timeSpan.TotalSeconds > 1)
-            {
-                return $"{timeSpan.TotalSeconds:F1}秒";
-            }
-            else
-            {
-                return $"{timeSpan.TotalMilliseconds:F0}毫秒";
-            }
+            catch (Exception ex) { _logService.LogError($"配置检查异常：{ex.Message}"); ApiConfigured = false; }
         }
 
         private void OnLogMessage(object? sender, LogMessage logMessage)
         {
-            LogMessages.Add(logMessage);
+            try
+            {
+                if (Application.Current?.Dispatcher?.HasShutdownStarted == false
+                    && Application.Current.Dispatcher.CheckAccess() == false)
+                {
+                    Application.Current.Dispatcher.Invoke(() => LogMessages.Add(logMessage));
+                }
+                else
+                {
+                    LogMessages.Add(logMessage);
+                }
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private void CancelProcessing()
         {
             try
             {
-                // 取消处理
-                _cts?.Cancel();
-                _cts?.Dispose();
-                _cts = null;
-                
-                // 更新状态
-                IsProcessing = false;
-                IsMdConverting = false;
-                ProgressValue = 0;
-                
-                // 添加日志
-                _logService.LogInfo("处理已取消");
+                bool hadActiveOperation = false;
+                var ocrCts = Interlocked.Exchange(ref _ocrCts, null);
+                if (ocrCts != null) { ocrCts.Cancel(); ocrCts.Dispose(); hadActiveOperation = true; }
+                var mdConvCts = Interlocked.Exchange(ref _mdConvCts, null);
+                if (mdConvCts != null) { mdConvCts.Cancel(); mdConvCts.Dispose(); hadActiveOperation = true; }
+                if (hadActiveOperation) _logService.LogInfo("处理已取消");
             }
-            catch (Exception ex)
-            {
-                _logService.LogInfo($"取消处理失败: {ex.Message}");
-            }
+            catch (Exception ex) { _logService.LogError($"取消处理失败: {ex.Message}"); }
+            finally { IsProcessing = false; IsMdConverting = false; ProgressValue = 0; }
+        }
+
+        public void Dispose()
+        {
+            _logService.LogMessage -= OnLogMessage;
+            var ocrCts = Interlocked.Exchange(ref _ocrCts, null);
+            if (ocrCts != null) { ocrCts.Cancel(); ocrCts.Dispose(); }
+            var mdConvCts = Interlocked.Exchange(ref _mdConvCts, null);
+            if (mdConvCts != null) { mdConvCts.Cancel(); mdConvCts.Dispose(); }
+            GC.SuppressFinalize(this);
         }
     }
 }

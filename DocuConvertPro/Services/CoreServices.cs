@@ -1,10 +1,7 @@
-using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.IO;
+using System.Text;
 
-namespace DocuConvertProRefactored.Services
+namespace DocuConvertPro.Services
 {
     #region 接口定义
 
@@ -12,14 +9,14 @@ namespace DocuConvertProRefactored.Services
     {
         string ApiUrl { get; set; }
         string Token { get; set; }
+        string Model { get; set; }
         bool LoadConfig();
-        bool SaveConfig(string apiUrl, string token);
+        bool SaveConfig(string apiUrl, string token, string model = ConfigService.DefaultModel);
     }
 
     public interface ILogService
     {
         event EventHandler<LogMessage> LogMessage;
-        event EventHandler<string> ErrorOccurred;
         void LogInfo(string message);
         void LogWarning(string message);
         void LogError(string message);
@@ -28,16 +25,115 @@ namespace DocuConvertProRefactored.Services
     public interface IPaddleOCRService
     {
         Task<ProcessingResult> ProcessDocumentAsync(string inputFilePath, string outputDirectory, CancellationToken cancellationToken = default);
-        void SetApiUrl(string apiUrl);
-        void SetToken(string token);
     }
 
     public interface IMDConvService
     {
-        Task<bool> ConvertMarkdownAsync(string inputFilePath, string outputFilePath, string format);
+        Task<bool> ConvertMarkdownAsync(string inputFilePath, string outputDirectory, string targetFormat, CancellationToken cancellationToken = default);
+    }
+
+    public interface IDialogService
+    {
+        bool? ShowDialog(object viewModel, object ownerViewModel);
+    }
+
+    public interface IFileDialogService
+    {
+        string? OpenFile(string title, string filter);
+        string? OpenFolder(string title, string initialDirectory = "");
     }
 
     #endregion
+
+    #region 异常类型定义
+
+    public enum ConversionExceptionType
+    {
+        Failed,
+        ToolNotFound
+    }
+
+    /// <summary>
+    /// 转换相关异常
+    /// </summary>
+    public class ConversionException(string message, ConversionExceptionType type, string? sourceFormat = null, string? targetFormat = null, Exception? innerException = null)
+        : Exception(message, innerException)
+    {
+        public ConversionExceptionType Type { get; } = type;
+        public string? SourceFormat { get; } = sourceFormat;
+        public string? TargetFormat { get; } = targetFormat;
+
+        public static ConversionException Failed(string sourceFormat, string targetFormat, Exception? ex = null) =>
+            new($"转换失败：{sourceFormat} -> {targetFormat}", ConversionExceptionType.Failed, sourceFormat, targetFormat, ex);
+        public static ConversionException ToolNotFound(string toolName) =>
+            new($"转换工具未找到：{toolName}，请确保已正确安装并添加到 PATH 环境变量中", ConversionExceptionType.ToolNotFound, null, null);
+    }
+
+    /// <summary>
+    /// API 相关异常
+    /// </summary>
+    public class ApiException(string message, int statusCode = 0, string? apiName = null, Exception? innerException = null)
+        : Exception(message, innerException)
+    {
+        public int StatusCode { get; } = statusCode;
+        public string? ApiName { get; } = apiName;
+    }
+
+    /// <summary>
+    /// PaddleOCR 专用异常
+    /// </summary>
+    public class PaddleOCRException(string message, int statusCode = 0)
+        : ApiException(message, statusCode, "PaddleOCR")
+    {
+        public bool IsDailyLimitExceeded => StatusCode == 429;
+    }
+
+    #endregion
+
+    /// <summary>
+    /// 统一错误日志记录扩展方法
+    /// </summary>
+    public static class ExceptionLoggingExtensions
+    {
+        /// <summary>
+        /// 记录异常到日志服务
+        /// </summary>
+        public static void LogException(this ILogService logService, Exception ex, string? context = null)
+        {
+            var contextPrefix = !string.IsNullOrEmpty(context) ? $"{context}: " : "";
+
+            switch (ex)
+            {
+                case ApiException apiEx:
+                    logService.LogError($"{contextPrefix}API 错误：{apiEx.Message}");
+                    break;
+
+                case ConversionException convEx:
+                    logService.LogError($"{contextPrefix}转换错误：{convEx.Message}");
+                    break;
+
+                case TaskCanceledException taskEx when taskEx.InnerException is TimeoutException:
+                    logService.LogError($"{contextPrefix}操作超时");
+                    break;
+
+                case OperationCanceledException:
+                    logService.LogInfo($"{contextPrefix}操作已取消");
+                    break;
+
+                case System.IO.IOException ioEx:
+                    logService.LogError($"{contextPrefix}文件 I/O 错误：{ioEx.Message}");
+                    break;
+
+                case System.Net.Http.HttpRequestException httpEx:
+                    logService.LogError($"{contextPrefix}HTTP 请求错误：{httpEx.Message}");
+                    break;
+
+                default:
+                    logService.LogError($"{contextPrefix}未知错误：{ex.Message}");
+                    break;
+            }
+        }
+    }
 
     public enum LogLevel
     {
@@ -46,34 +142,13 @@ namespace DocuConvertProRefactored.Services
         Error
     }
 
-    public class LogMessage
+    public class LogMessage(LogLevel level, string message)
     {
-        public LogLevel Level { get; set; }
-        public string Message { get; set; }
-        public DateTime Timestamp { get; set; }
-        
-        public string LevelString
-        {
-            get
-            {
-                return Level switch
-                {
-                    LogLevel.Info => "信息",
-                    LogLevel.Warning => "警告",
-                    LogLevel.Error => "错误",
-                    _ => Level.ToString().ToUpper()
-                };
-            }
-        }
-        
+        public LogLevel Level { get; init; } = level;
+        public string Message { get; init; } = message;
+        public DateTime Timestamp { get; set; } = DateTime.Now;
+        public string LevelString => Level switch { LogLevel.Info => "信息", LogLevel.Warning => "警告", LogLevel.Error => "错误", _ => Level.ToString().ToUpper() };
         public string FormattedMessage => $"[{Timestamp:HH:mm:ss}] {LevelString}: {Message}";
-
-        public LogMessage(LogLevel level, string message)
-        {
-            Level = level;
-            Message = message;
-            Timestamp = DateTime.Now;
-        }
     }
 
     public class ProcessingResult
@@ -87,7 +162,6 @@ namespace DocuConvertProRefactored.Services
     public class LogService : ILogService
     {
         public event EventHandler<LogMessage>? LogMessage;
-        public event EventHandler<string>? ErrorOccurred;
 
         public void LogInfo(string message)
         {
@@ -105,20 +179,18 @@ namespace DocuConvertProRefactored.Services
         {
             var logMessage = new LogMessage(LogLevel.Error, message);
             LogMessage?.Invoke(this, logMessage);
-            ErrorOccurred?.Invoke(this, message);
         }
     }
 
     public static class AppUtility
     {
-        public static bool CheckFileExists(string filePath, ILogService logService, string errorMessage)
+        private static readonly char[] _invalidFileNameChars = Path.GetInvalidFileNameChars();
+
+        public static string SanitizeFileName(string fileName, string replacement = "_")
         {
-            if (!File.Exists(filePath))
-            {
-                logService.LogError(errorMessage);
-                return false;
-            }
-            return true;
+            if (string.IsNullOrWhiteSpace(fileName)) return "untitled";
+            var sanitized = string.Join(replacement, fileName.Split(_invalidFileNameChars, StringSplitOptions.RemoveEmptyEntries)).Trim();
+            return string.IsNullOrWhiteSpace(sanitized) ? "untitled" : sanitized;
         }
 
         public static void EnsureDirectoryExists(string directoryPath, ILogService logService)
@@ -133,25 +205,9 @@ namespace DocuConvertProRefactored.Services
         public static string GetOutputFilePath(string inputFilePath, string outputDirectory, string extension, ILogService logService)
         {
             EnsureDirectoryExists(outputDirectory, logService);
-            var inputFileName = Path.GetFileNameWithoutExtension(inputFilePath);
+            var inputFileName = SanitizeFileName(Path.GetFileNameWithoutExtension(inputFilePath));
             var outputFileName = $"{inputFileName}.{extension}";
             return Path.Combine(outputDirectory, outputFileName);
-        }
-
-        public static HttpClient CreateNewClient(TimeSpan timeout)
-        {
-            var client = new HttpClient();
-            client.Timeout = timeout;
-            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            return client;
-        }
-
-        public static string GetConfigFilePath()
-        {
-            string documentsFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string appFolder = Path.Combine(documentsFolder, "DocuConvert Pro");
-            if (!Directory.Exists(appFolder)) Directory.CreateDirectory(appFolder);
-            return Path.Combine(appFolder, "config.ini");
         }
 
         /// <summary>
@@ -175,29 +231,71 @@ namespace DocuConvertProRefactored.Services
         /// <summary>
         /// 执行命令并返回结果
         /// </summary>
-        public static async Task<(bool success, string output, string error)> ExecuteCommandAsync(string fileName, string arguments, int timeoutSeconds = 10, string? workingDirectory = null)
+        public static async Task<(bool success, string output, string error)> ExecuteCommandAsync(string fileName, string arguments, int timeoutSeconds = 10, string? workingDirectory = null, CancellationToken cancellationToken = default)
         {
             try
             {
                 var processStartInfo = CreateProcessStartInfo(fileName, arguments, workingDirectory);
                 using var process = new System.Diagnostics.Process { StartInfo = processStartInfo };
                 process.Start();
-                var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+                using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
                 try
                 {
-                    // 开始并行读取输出和错误流，防止子进程写入大量日志时导致缓冲区阻塞
-                    var stdOutTask = process.StandardOutput.ReadToEndAsync();
-                    var stdErrTask = process.StandardError.ReadToEndAsync();
-
-                    // 等待进程退出或超时
-                    await process.WaitForExitAsync(cts.Token);
-
-                    // 等待流读取完成
+                    var stdOutTask = process.StandardOutput.ReadToEndAsync(linkedCts.Token);
+                    var stdErrTask = process.StandardError.ReadToEndAsync(linkedCts.Token);
+                    await process.WaitForExitAsync(linkedCts.Token);
                     await Task.WhenAll(stdOutTask, stdErrTask);
+                    return (process.HasExited && process.ExitCode == 0, stdOutTask.Result, stdErrTask.Result);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    try { if (!process.HasExited) process.Kill(); } catch { }
+                    return (false, string.Empty, "用户取消操作");
+                }
+                catch (OperationCanceledException)
+                {
+                    try { if (!process.HasExited) process.Kill(); } catch { }
+                    return (false, string.Empty, "命令执行超时");
+                }
+            }
+            catch (Exception ex)
+            {
+                return (false, string.Empty, $"命令执行异常: {ex.Message}");
+            }
+        }
 
-                    var output = await stdOutTask;
-                    var error = await stdErrTask;
-                    return (process.HasExited && process.ExitCode == 0, output, error);
+        /// <summary>
+        /// 执行命令并返回结果（支持输入管道）
+        /// </summary>
+        public static async Task<(bool success, string output, string error)> ExecuteCommandWithInputAsync(string fileName, string arguments, string input, int timeoutSeconds = 10, string? workingDirectory = null, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var psi = CreateProcessStartInfo(fileName, arguments, workingDirectory);
+                psi.RedirectStandardInput = true;
+                psi.StandardInputEncoding = Encoding.UTF8;
+                using var process = new System.Diagnostics.Process { StartInfo = psi };
+                process.Start();
+
+                using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
+                try
+                {
+                    var stdOutTask = process.StandardOutput.ReadToEndAsync(linkedCts.Token);
+                    var stdErrTask = process.StandardError.ReadToEndAsync(linkedCts.Token);
+
+                    await process.StandardInput.WriteAsync(input.AsMemory(), linkedCts.Token);
+                    process.StandardInput.Close();
+
+                    await process.WaitForExitAsync(linkedCts.Token);
+                    await Task.WhenAll(stdOutTask, stdErrTask);
+                    return (process.HasExited && process.ExitCode == 0, stdOutTask.Result, stdErrTask.Result);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    try { if (!process.HasExited) process.Kill(); } catch { }
+                    return (false, string.Empty, "用户取消操作");
                 }
                 catch (OperationCanceledException)
                 {
@@ -214,7 +312,7 @@ namespace DocuConvertProRefactored.Services
         /// <summary>
         /// 检查工具是否可用
         /// </summary>
-        public static async Task<(bool available, string path)> CheckToolAvailabilityAsync(string toolName, string[] commandFormats, string[] commonPaths, string versionArgument = "--version")
+        public static async Task<(bool available, string path)> CheckToolAvailabilityAsync(string[] commandFormats, string[] commonPaths, string versionArgument = "--version")
         {
             try
             {
@@ -235,7 +333,7 @@ namespace DocuConvertProRefactored.Services
 
                 return (false, string.Empty);
             }
-            catch (Exception)
+            catch
             {
                 return (false, string.Empty);
             }

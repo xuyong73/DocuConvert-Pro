@@ -1,65 +1,47 @@
 using System.Windows.Input;
 
-namespace DocuConvertProRefactored.ViewModels
+namespace DocuConvertPro.ViewModels
 {
-    public class RelayCommand : ICommand
+    public class RelayCommand(Action execute, Func<bool>? canExecute = null) : ICommand
     {
-        private readonly Action _execute;
-        private readonly Func<bool>? _canExecute;
-
+        private readonly Action _execute = execute ?? throw new ArgumentNullException(nameof(execute));
+        private readonly Func<bool>? _canExecute = canExecute;
         public event EventHandler? CanExecuteChanged;
 
-        public RelayCommand(Action execute, Func<bool>? canExecute = null)
-        {
-            _execute = execute ?? throw new ArgumentNullException(nameof(execute));
-            _canExecute = canExecute;
-        }
-
-        public bool CanExecute(object? parameter)
-        {
-            return _canExecute == null || _canExecute();
-        }
-
-        public void Execute(object? parameter)
-        {
-            _execute();
-        }
-
-        public void RaiseCanExecuteChanged()
-        {
-            CanExecuteChanged?.Invoke(this, EventArgs.Empty);
-        }
+        public bool CanExecute(object? parameter) => _canExecute == null || _canExecute();
+        public void Execute(object? parameter) => _execute();
+        public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public class RelayCommand<T> : ICommand
+    public class AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null) : ICommand
     {
-        private readonly Action<T> _execute;
-        private readonly Func<T, bool>? _canExecute;
-
+        private readonly Func<Task> _execute = execute ?? throw new ArgumentNullException(nameof(execute));
+        private readonly Func<bool>? _canExecute = canExecute;
+        private bool _isExecuting;
         public event EventHandler? CanExecuteChanged;
 
-        public RelayCommand(Action<T> execute, Func<T, bool>? canExecute = null)
-        {
-            _execute = execute ?? throw new ArgumentNullException(nameof(execute));
-            _canExecute = canExecute;
-        }
+        public bool CanExecute(object? parameter) => !_isExecuting && (_canExecute == null || _canExecute());
 
-        public bool CanExecute(object? parameter)
+        public async void Execute(object? parameter)
         {
-            return _canExecute == null || (parameter is T t && _canExecute(t));
-        }
-
-        public void Execute(object? parameter)
-        {
-            if (parameter is T t)
+            _isExecuting = true;
+            RaiseCanExecuteChanged();
+            try
             {
-                _execute(t);
+                await _execute();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine($"[AsyncRelayCommand] 未处理异常: {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                _isExecuting = false;
+                RaiseCanExecuteChanged();
             }
         }
 
-        public void RaiseCanExecuteChanged()
-        {
-            CanExecuteChanged?.Invoke(this, EventArgs.Empty);
-        }
+        public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
     }
 }

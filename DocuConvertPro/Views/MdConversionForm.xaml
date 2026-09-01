@@ -1,9 +1,10 @@
-<Window x:Class="DocuConvertProRefactored.Views.MdConversionForm"
+<Window x:Class="DocuConvertPro.Views.MdConversionForm"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:DocuConvertProRefactored.Views"
+        xmlns:local="clr-namespace:DocuConvertPro.Views"
+        xmlns:cvt="clr-namespace:DocuConvertPro.Converters"
         mc:Ignorable="d"
         Title="Markdown转换选项"
         Height="250"
@@ -12,7 +13,7 @@
         ResizeMode="NoResize">
     <Window.Resources>
         <!-- 转换器 -->
-        <local:StringToBoolConverter x:Key="StringToBoolConverter" />
+        <cvt:StringToBoolConverter x:Key="StringToBoolConverter" />
     </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
