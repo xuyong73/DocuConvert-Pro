@@ -1,4 +1,4 @@
-# DocuConvert Pro v3.7.0
+# DocuConvert Pro
 
 基于 PaddleOCR-VL 的智能文档转换工具，支持将 PDF 和图片转换为 Markdown 格式，保留原始文档的版面布局。
 
@@ -80,34 +80,6 @@
   - Newtonsoft.Json 13.0.4
   - PDFsharp 6.2.4
   - Microsoft.Extensions.DependencyInjection 10.0.8
-
-## 版本历史
-
-### v3.7.0 (2026-05-18)
-- 并发控制增强：归并 CanStartProcessing/CanStartMdConversion 为 CanStartOperation，防止 OCR 与 MD 转换并发执行
-- 资源管理修复：Dispose() 现在正确取消并释放正在进行的操作，避免资源泄漏
-- 取消逻辑优化：CancelProcessing 仅在有活跃操作时记录日志，消除无操作时的误导信息
-- 异常处理改进：PaddleOCRService 重试耗尽时抛出 PaddleOCRException 替代泛型 Exception；ProcessSingleFileAsync 合并冗余 catch 块
-- 性能优化：SanitizeFileName 使用 char[] 替代 HashSet→ToArray；BoolToBrushConverter 缓存并冻结 Brush 实例
-- 代码精简：移除冗余的 StartMdConversionSafeAsync 包装方法；提取 GetAppConfigDirectory() 消除配置路径重复逻辑
-- 修复 ToLower() 为 ToLowerInvariant() 确保文化无关性
-
-### v3.6.0 (2026-05-15)
-- 清除无效处理过程：移除未使用的正则表达式（BlockMathDollarRegex、InlineMathDollarRegex）和注释掉的死代码
-- 优化数学公式修复逻辑：将符号不配对问题限制在章节内部，避免跨章节扩散
-- 性能优化：消除重复文件读取、冗余目录检查和字符串操作
-- 代码清理：移除无效的重复正则处理动作
-
-### v3.5.0 (2025-05-12)
-- 优化日志输出：去重进度信息，合并完成日志
-- 修复处理速度计算：使用 PDF 真实页数替代 API 返回值
-- 优化代码质量，清理冗余代码
-
-### v3.4.0 (2025-05-11)
-- 升级到 PaddleOCR-VL-1.5 异步 API
-- 移除 PDF 拆分模式，简化处理流程
-- 添加处理速度统计功能
-- 优化代码质量，清理冗余代码
 
 ## 常见问题
 
